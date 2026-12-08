@@ -18,3 +18,17 @@
 .rich blockquote{margin:0 0 .8em;padding:6px 14px;border-left:4px solid #F4CED6;color:#526365;background:#fcf0f2;border-radius:0 6px 6px 0}
 .rich hr{border:0;border-top:1px solid #dce6e6;margin:1.1em 0}
 .rich a{color:#007780}
+.attachments{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.chip{display:inline-flex;align-items:center;gap:6px;max-width:100%;background:#e2f7f8;color:#006e75;border:1px solid #c9ecee;border-radius:6px;padding:5px 6px 5px 9px;font-size:11px;font-weight:600}
+.chip-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:260px}
+.chip-size{color:#5f9ea2;font-weight:400;white-space:nowrap}
+.composer .chip-remove{background:none;color:#006e75;padding:0 5px;font-size:15px;line-height:1;border-radius:4px}
+.composer .chip-remove:hover{background:#c9ecee}
+.composer-tools{display:flex;align-items:center;gap:12px;min-width:0}
+.composer .attach{background:#f3fbfb;color:#006e75;border:1px solid #d5e5e6;padding:8px 11px;white-space:nowrap}
+.composer .attach:hover{background:#e2f7f8}
+.composer.dragging{border-color:#00B3BE;box-shadow:0 0 0 3px #99E1E566}
+.message-files{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;margin-bottom:8px}
+.message-files .chip{padding:5px 9px}
+.welcome .welcome-tip{margin-top:18px;font-size:11px;color:#7d999b}
+@media(max-width:800px){.composer-tools span{display:none}.chip-name{max-width:160px}}

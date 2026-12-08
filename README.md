@@ -7,12 +7,25 @@ Python standard library).
 ## Run it on your computer
 
 ```powershell
-cd agent_keys
+cd Agent
 python app.py
 ```
 
 Open http://127.0.0.1:8000, choose a provider, paste your API key, edit or upload
 your rules (`.md`), and chat.
+
+## Ask questions about documents
+
+Click **Attach document** (or drag files onto the chat), then ask your question.
+Supported: PDF, Word (`.docx`), Excel (`.xlsx`), CSV/TSV, TXT, Markdown and JSON,
+up to 10 MB each and 14 MB per chat. Documents stay part of the conversation, so
+you can ask follow-up questions; click **New chat** to start over.
+
+- PDFs are sent to the model as-is, so it can read tables, charts and scanned pages.
+- Word, Excel and text files are converted to text first. Excel sheets become CSV,
+  and dates may show as Excel serial numbers. Very long documents are truncated.
+- Older `.doc` and `.xls` files aren't supported; save them as `.docx` or `.xlsx`.
+- Attached documents are sent to the provider you choose, like your messages.
 
 ## Run it on Databricks Apps
 

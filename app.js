@@ -9,6 +9,12 @@ const conversation = $("conversation");
 const error = $("error");
 let messages = [];
 let busy = false;
+let pending = []; // documents waiting to be sent: {name, size, data (base64)}
+
+const ALLOWED_TYPES = [".pdf", ".docx", ".xlsx", ".csv", ".tsv", ".txt", ".md", ".markdown", ".json"];
+const MAX_FILE_BYTES = 10_000_000;
+const MAX_TOTAL_BYTES = 14_000_000;
+const MAX_FILES = 20;
 
 function showError(message) {
   error.textContent = message;
@@ -335,13 +341,23 @@ function renderMarkdown(source) {
   return fragment;
 }
 
-function addMessage(role, text) {
+function addMessage(role, text, files = []) {
   $("welcome").hidden = true;
   const item = document.createElement("div");
   item.className = "message " + role;
   const label = document.createElement("div");
   label.className = "message-label";
   label.textContent = role === "user" ? "YOU" : "YOUR ASSISTANT";
+  item.append(label);
+  if (files.length) {
+    const list = el("div", "message-files");
+    files.forEach((name) => {
+      const chip = el("span", "chip");
+      chip.textContent = "📄 " + name;
+      list.append(chip);
+    });
+    item.append(list);
+  }
   const content = document.createElement("div");
   content.className = "message-content";
   if (role === "assistant") {
@@ -350,14 +366,118 @@ function addMessage(role, text) {
   } else {
     content.textContent = text;
   }
-  item.append(label, content);
+  item.append(content);
   conversation.append(item);
   conversation.scrollTop = conversation.scrollHeight;
 }
 
+// ---------- Attached documents ----------
+
+const fileExtension = (name) => (name.includes(".") ? name.slice(name.lastIndexOf(".")).toLowerCase() : "");
+const formatSize = (bytes) => (bytes < 1_000_000 ? Math.max(1, Math.round(bytes / 1000)) + " KB" : (bytes / 1_000_000).toFixed(1) + " MB");
+const sentFiles = () => messages.flatMap((message) => message.attachments || []);
+
+function renderPending() {
+  const box = $("attachments");
+  box.replaceChildren();
+  pending.forEach((file, index) => {
+    const chip = el("span", "chip");
+    const name = el("span", "chip-name");
+    name.textContent = "📄 " + file.name;
+    name.title = file.name;
+    const size = el("span", "chip-size");
+    size.textContent = formatSize(file.size);
+    const remove = el("button", "chip-remove");
+    remove.type = "button";
+    remove.textContent = "×";
+    remove.setAttribute("aria-label", "Remove " + file.name);
+    remove.addEventListener("click", () => {
+      if (busy) return;
+      pending.splice(index, 1);
+      renderPending();
+    });
+    chip.append(name, size, remove);
+    box.append(chip);
+  });
+  box.hidden = !pending.length;
+}
+
+function readFile(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(",", 2)[1] || "");
+    reader.onerror = () => reject(new Error(`Could not read "${file.name}".`));
+    reader.readAsDataURL(file);
+  });
+}
+
+async function addFiles(fileList) {
+  if (busy) return;
+  const problems = [];
+  for (const file of fileList) {
+    const ext = fileExtension(file.name);
+    const all = [...sentFiles(), ...pending];
+    const used = all.reduce((sum, item) => sum + item.size, 0);
+    if (ext === ".doc" || ext === ".xls") {
+      problems.push(`"${file.name}" is an older Office format. Open it and save it as .docx or .xlsx, then attach it.`);
+    } else if (!ALLOWED_TYPES.includes(ext)) {
+      problems.push(`"${file.name}" isn't supported. Attach PDF, Word (.docx), Excel (.xlsx), CSV, TXT, Markdown or JSON files.`);
+    } else if (!file.size) {
+      problems.push(`"${file.name}" is empty.`);
+    } else if (file.size > MAX_FILE_BYTES) {
+      problems.push(`"${file.name}" is larger than 10 MB.`);
+    } else if (all.length >= MAX_FILES) {
+      problems.push(`You can attach up to ${MAX_FILES} documents per chat. Start a new chat to attach more.`);
+    } else if (used + file.size > MAX_TOTAL_BYTES) {
+      problems.push(`"${file.name}" would take this chat over the 14 MB document limit. Start a new chat to attach more.`);
+    } else {
+      try {
+        pending.push({name: file.name, size: file.size, data: await readFile(file)});
+      } catch (err) {
+        problems.push(err.message);
+      }
+    }
+  }
+  renderPending();
+  showError(problems.join(" "));
+  $("prompt").focus();
+}
+
+$("attach").addEventListener("click", () => $("attach-input").click());
+$("attach-input").addEventListener("change", (event) => {
+  addFiles(Array.from(event.target.files));
+  event.target.value = "";
+});
+
+const workspace = document.querySelector(".workspace");
+const hasFiles = (event) => Array.from(event.dataTransfer?.types || []).includes("Files");
+let dragDepth = 0;
+workspace.addEventListener("dragenter", (event) => {
+  if (!hasFiles(event)) return;
+  event.preventDefault();
+  dragDepth++;
+  form.classList.add("dragging");
+});
+workspace.addEventListener("dragover", (event) => {
+  if (hasFiles(event)) event.preventDefault();
+});
+workspace.addEventListener("dragleave", () => {
+  dragDepth = Math.max(0, dragDepth - 1);
+  if (!dragDepth) form.classList.remove("dragging");
+});
+workspace.addEventListener("drop", (event) => {
+  if (!hasFiles(event)) return;
+  event.preventDefault();
+  dragDepth = 0;
+  form.classList.remove("dragging");
+  addFiles(Array.from(event.dataTransfer.files));
+});
+
 $("clear").addEventListener("click", () => {
   if (busy) return;
   messages = [];
+  pending = [];
+  renderPending();
   conversation.querySelectorAll(".message").forEach((item) => item.remove());
   $("welcome").hidden = false;
   showError("");
@@ -373,8 +493,9 @@ document.querySelectorAll(".suggestion").forEach((button) => {
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
   if (busy) return;
-  const text = $("prompt").value.trim();
-  if (!text) return;
+  let text = $("prompt").value.trim();
+  if (!text && !pending.length) return showError("Type a question or attach a document.");
+  if (!text) text = pending.length > 1 ? "Please summarize the attached documents." : "Please summarize the attached document.";
   if (!rules.value.trim()) return showError("Add your instructions before sending a message.");
   if (!model.value.trim()) return showError("Enter a model name.");
   if (!$("api-key").value.trim()) return showError("Enter your " + PROVIDERS[provider.value].label.toLowerCase() + ".");
@@ -382,8 +503,10 @@ form.addEventListener("submit", async (event) => {
   busy = true;
   $("send").disabled = true;
   $("clear").disabled = true;
-  $("send").textContent = "Thinking...";
-  const next = [...messages, {role: "user", content: text}];
+  $("attach").disabled = true;
+  $("send").textContent = pending.length ? "Reading document..." : "Thinking...";
+  const attachments = pending.slice();
+  const next = [...messages, {role: "user", content: text, attachments}];
   try {
     const response = await fetch("/api/chat", {
       method: "POST",
@@ -393,14 +516,23 @@ form.addEventListener("submit", async (event) => {
         model: model.value,
         apiKey: $("api-key").value,
         rules: rules.value,
-        messages: next,
+        messages: next.map((message) => (message.attachments && message.attachments.length
+          ? {role: message.role, content: message.content, attachments: message.attachments.map(({name, data}) => ({name, data}))}
+          : {role: message.role, content: message.content})),
       }),
     });
-    const result = await response.json();
+    let result;
+    try {
+      result = await response.json();
+    } catch {
+      throw new Error(response.status === 413 ? "The documents are too large to send." : "The app returned an unexpected response.");
+    }
     if (!response.ok) throw new Error(result.error || "The request failed.");
-    addMessage("user", text);
+    addMessage("user", text, attachments.map((file) => file.name));
     addMessage("assistant", result.reply);
     messages = [...next, {role: "assistant", content: result.reply}];
+    pending = [];
+    renderPending();
     $("prompt").value = "";
   } catch (err) {
     showError(err.message || "Could not reach the local app.");
@@ -408,6 +540,7 @@ form.addEventListener("submit", async (event) => {
     busy = false;
     $("send").disabled = false;
     $("clear").disabled = false;
+    $("attach").disabled = false;
     $("send").textContent = "Send message ↗";
   }
 });
